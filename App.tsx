@@ -160,11 +160,35 @@ function Main() {
   const handleBarcode = async (barcode: string) => {
     setBusy(true);
     try {
+      // Kauppojen tiedot tulevat valmistajalta, Open Food Factsin tiedot ovat käyttäjien lisäämiä ja joskus vääriä
+      // (esim. toisen tuotteen luettelo). Kaupoista haetaan siksi aina rinnakkain, ellei luotettava luettelo ole jo tallessa.
+      const cached = await getCachedProduct(barcode);
+      const trustedCache = !!cached?.ingredientsText && cached.source !== 'off';
+      const storeSearch = trustedCache ? null : directLookup(barcode, (p) => !!p.ingredients);
+
       const result = await lookupProduct(barcode);
-      if (!('notFound' in result) && result.product.ingredientsText) {
-        let product = result.product;
+      const partial = 'notFound' in result ? undefined : result.product;
+      const offList = !!partial?.ingredientsText;
+      const offline = 'notFound' in result ? undefined : result.offline;
+
+      if (offList && partial && (partial.source !== 'off' || offline || !storeSearch)) {
+        await showProduct(partial, 'scan', offline);
+        setBusy(false);
+        return;
+      }
+
+      // Kun Open Food Factsissa on luettelo, kauppoja odotetaan vain hetki; muuten niin kauan kuin haku kestää.
+      const direct = storeSearch ? await (offList ? withTimeout(storeSearch, 6000) : storeSearch) : null;
+      if (direct?.product) {
+        await showProduct(await saveStoreProduct(barcode, direct.product, partial), 'scan');
+        setBusy(false);
+        return;
+      }
+
+      if (offList && partial) {
+        let product = partial;
         // Sydänmerkki-arvio tarvitsee ravintosisällön; täydennetään S-kaupoista, jos Open Food Factsilta puuttuu.
-        if (!hasNutrition(product.nutrition) && !result.offline) {
+        if (!hasNutrition(product.nutrition) && !offline) {
           const s = await withTimeout(fetchSKaupat(barcode), 5000);
           const nutrition = s?.nutritionText ? parseNutritionText(s.nutritionText) : undefined;
           if (hasNutrition(nutrition)) {
@@ -172,25 +196,19 @@ function Main() {
             await saveProduct(product);
           }
         }
-        await showProduct(product, 'scan', result.offline);
+        await showProduct(product, 'scan', offline);
         setBusy(false);
-      } else {
-        // Ainesosat puuttuvat Open Food Factsista – kokeillaan kauppoja (busy jatkuu).
-        const partial = 'notFound' in result ? undefined : result.product;
-        const direct = await directLookup(barcode, (p) => !!p.ingredients);
-        if (direct.product) {
-          await showProduct(await saveStoreProduct(barcode, direct.product, partial), 'scan');
-          setBusy(false);
-          return;
-        }
-        setStoreLookup({
-          barcode,
-          purpose: 'food',
-          partial,
-          offline: 'notFound' in result ? undefined : result.offline,
-          directInfo: direct.reasons.join(' · '),
-        });
+        return;
       }
+
+      // Ei luetteloa mistään – kokeillaan vielä K-Ruokaa (busy jatkuu).
+      setStoreLookup({
+        barcode,
+        purpose: 'food',
+        partial,
+        offline: 'notFound' in result ? undefined : result.offline,
+        directInfo: direct?.reasons.join(' · ') ?? 'kauppoja ei haettu',
+      });
     } catch {
       setBusy(false);
       Alert.alert('Haku epäonnistui', 'Tuotetietoja ei saatu haettua. Tarkista verkkoyhteys.', [

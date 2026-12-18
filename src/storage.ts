@@ -52,10 +52,19 @@ export async function lookupProduct(barcode: string): Promise<LookupResult> {
   }
   try {
     const fetched = await fetchProduct(barcode);
-    // Aiemmin S-kaupoista haettu luettelo on parempi kuin Open Food Factsin tyhjä.
+    // Kaupasta haettu tai itse kirjoitettu luettelo on luotettavampi kuin Open Food Factsin (käyttäjien lisäämä),
+    // ja mikä tahansa aiempi luettelo on parempi kuin tyhjä.
+    const keepCached = !!cached?.ingredientsText && (cached.source !== 'off' || !fetched.ingredientsText);
     const product: Product =
-      !fetched.ingredientsText && cached?.ingredientsText
-        ? { ...cached, fetchedAt: Date.now() }
+      keepCached && cached
+        ? {
+            ...cached,
+            imageUrl: cached.imageUrl ?? fetched.imageUrl,
+            labels: cached.labels ?? fetched.labels,
+            categories: cached.categories ?? fetched.categories,
+            nutrition: cached.nutrition ?? fetched.nutrition,
+            fetchedAt: Date.now(),
+          }
         : {
             ...fetched,
             lactoseFree: cached?.lactoseFree,

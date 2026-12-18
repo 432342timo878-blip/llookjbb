@@ -131,6 +131,12 @@ export function ResultView({
           {analysis.unrecognized.length > 0 && (
             <Text style={[type.small, { marginTop: space.sm }]}>Ei tunnistettu: {analysis.unrecognized.join(', ')}</Text>
           )}
+          {product?.source === 'off' && (
+            <Text style={[type.small, { marginTop: space.sm }]}>
+              Luettelo on Open Food Factsista, jonne käyttäjät lisäävät tietoja itse. Jos tulos näyttää oudolta, vertaa pakkaukseen ja
+              korjaa luettelo alta.
+            </Text>
+          )}
         </Card>
       ) : null}
 
